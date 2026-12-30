@@ -8,11 +8,12 @@ const port = 4977, base = `http://127.0.0.1:${port}/api`
 const report = [], stamp = Date.now()
 const env = {...process.env, PORT: String(port), HOST: '127.0.0.1', JWT_SECRET: 'test-only-secret'}
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))
-let server
+let server, output = ''
 
 const start = async () => {
  const began = Date.now()
- server = spawn(process.execPath, ['src/index.js'], {env, stdio: 'inherit'})
+ server = spawn(process.execPath, ['src/index.js'], {env, stdio: ['ignore', 'pipe', 'pipe']})
+ for (const stream of [server.stdout, server.stderr]) stream.on('data', x => { output = (output + x).slice(-3000) })
  for (;;) {
   if (server.exitCode !== null) throw new Error('server exited ' + server.exitCode)
   try { if ((await fetch(base + '/venues')).ok) break } catch {}
@@ -37,6 +38,7 @@ const slot = (n, h) => ({venueId: 1, bookingDate: day(n), startTime: `${h}:00`, 
 
 const finish = () => {
  server?.kill('SIGKILL')
+ if (process.exitCode) report.push(...output.split('\n').slice(-25))
  console.log(report.join('\n'))
  if (process.env.GITHUB_ACTIONS) console.log(`::${process.exitCode ? 'error' : 'notice'}::` + report.join('%0A'))
 }

@@ -45,20 +45,25 @@ const openTurso = async () => {
   return statement
  }
 
- // The local copy does not pick up a committed transaction by itself.
- const transaction = raw.transaction.bind(raw)
- raw.transaction = (fn) => {
-  const run = transaction(fn)
-  return (...params) => {
-   const result = run(...params)
-   raw.sync()
-   return result
+ // The local copy picks up single writes by itself, but not exec() or a transaction.
+ const exec = raw.exec.bind(raw)
+ raw.transaction = (fn) => (...params) => {
+  let result
+  exec('BEGIN IMMEDIATE')
+  try {
+   result = fn(...params)
+   exec('COMMIT')
+  } catch (error) {
+   // The database may already have ended it, and the first error is the useful one.
+   try { exec('ROLLBACK') } catch {}
+   throw error
   }
+  raw.sync()
+  return result
  }
 
  // db.js replays every migration at startup. Skip the ones already applied, using the
  // local copy, so that waking up does not cost a round trip for each of them.
- const exec = raw.exec.bind(raw)
  const exists = raw.prepare('SELECT 1 FROM sqlite_master WHERE name=?')
  raw.exec = (sql) => {
   const statements = sql.split(';').map(x => x.trim()).filter(Boolean)
@@ -68,7 +73,9 @@ const openTurso = async () => {
    const created = /^CREATE (?:UNIQUE )?(?:TABLE|INDEX) IF NOT EXISTS (\w+)/i.exec(statement)
    return Boolean(created && exists.get(created[1]))
   })
-  if (!applied) exec(sql)
+  if (applied) return
+  exec(sql)
+  raw.sync()
  }
  return raw
 }
