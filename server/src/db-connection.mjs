@@ -32,16 +32,13 @@ const openTurso = async () => {
  raw.sync()
  raw.pragma('foreign_keys = ON')
 
- // libsql adds a _metadata field to rows from get(), which would reach API responses.
+ // libsql's get() leaves the query open. That freezes the local copy at an old state, and
+ // calling get() again on the same statement can return the previous row. It also adds a
+ // _metadata field to the row. all() reads to the end and has none of these problems.
  const prepare = raw.prepare.bind(raw)
  raw.prepare = (sql) => {
   const statement = prepare(sql)
-  const get = statement.get.bind(statement)
-  statement.get = (...params) => {
-   const row = get(...params)
-   if (row && typeof row === 'object') delete row._metadata
-   return row
-  }
+  statement.get = (...params) => statement.all(...params)[0]
   return statement
  }
 
