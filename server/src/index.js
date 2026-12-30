@@ -6,6 +6,7 @@ import crypto from 'node:crypto'
 import db from './db.js'
 import {safeBody, fallbackMessage, isBrokenThai} from './message-safety.mjs'
 import {applySecurityHardening} from './security-hardening.mjs'
+import {ensureDemoAccounts,newAuthVersion} from './demo-accounts.mjs'
 
 const app = express()
 const PORT = Number(process.env.PORT) || 4001
@@ -29,7 +30,7 @@ const auth = (req,res,next) => {
  try {
   const token=(req.headers.authorization || '').replace('Bearer ','')
   req.user=jwt.verify(token,SECRET)
-  const dbUser=db.prepare('SELECT id,role,auth_version FROM users WHERE id=?').get(req.user.id)
+  const dbUser=db.prepare('SELECT id,name,role,auth_version FROM users WHERE id=?').get(req.user.id)
   if(!dbUser) return res.status(401).json({error:'ไม่พบผู้ใช้งาน'})
   if(Number(req.user.ver||0)!==Number(dbUser.auth_version||0)) return res.status(401).json({error:'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'})
   req.user=dbUser
@@ -194,6 +195,7 @@ app.post('/api/auth/register', async (req,res) => {
  const name=String(req.body.name||'').trim(), email=String(req.body.email||'').trim().toLowerCase(), password=String(req.body.password||''), phone=String(req.body.phone||'').trim(), address=String(req.body.address||'').trim(), birthDate=String(req.body.birthDate||'').trim()
  if (!name || !email || !password || !phone || !address || !birthDate) return res.status(400).json({error:'กรุณากรอกข้อมูลให้ครบ'})
  if(!validDate(birthDate)||birthDate>bangkokDate()||calcAge(birthDate)===null) return res.status(400).json({error:'วันเกิดไม่ถูกต้อง'})
+ if(calcAge(birthDate)<13) return res.status(400).json({error:'ผู้ใช้งานต้องมีอายุอย่างน้อย 13 ปี'})
  if (name.length>80) return res.status(400).json({error:'ชื่อยาวเกินไป'})
  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({error:'รูปแบบอีเมลไม่ถูกต้อง'})
  if (password.length<8) return res.status(400).json({error:'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร'})
@@ -201,8 +203,8 @@ app.post('/api/auth/register', async (req,res) => {
  if (address.length>300) return res.status(400).json({error:'ที่อยู่ยาวเกินไป'})
  try {
   const hash = await bcrypt.hash(password,10)
-  const info = db.prepare('INSERT INTO users(name,email,password_hash,phone,address,birth_date) VALUES(?,?,?,?,?,?)').run(name,email,hash,phone,address,birthDate)
-  const userRow = db.prepare('SELECT id,name,email,role,points,wins,losses,phone,address,avatar,birth_date,position,skill_level FROM users WHERE id=?').get(info.lastInsertRowid)
+  const info = db.prepare('INSERT INTO users(name,email,password_hash,phone,address,birth_date,auth_version) VALUES(?,?,?,?,?,?,?)').run(name,email,hash,phone,address,birthDate,newAuthVersion())
+  const userRow = db.prepare('SELECT id,name,email,role,points,wins,losses,phone,address,avatar,birth_date,position,skill_level,auth_version FROM users WHERE id=?').get(info.lastInsertRowid)
   audit(Number(info.lastInsertRowid),'REGISTER_SUCCESS','auth',Number(info.lastInsertRowid))
   const user = {...userRow,age:userRow.birth_date?calcAge(userRow.birth_date):null}
   res.status(201).json({token:tokenFor(user),user})
@@ -379,39 +381,28 @@ app.get('/api/venues/:id/slots', (req,res) => {
  const slots = ['16:00','17:00','18:00','19:00','20:00','21:00','22:00'].map(start => ({start,end:`${String(Number(start.slice(0,2))+1).padStart(2,'0')}:00`,available:!booked.has(start)}))
  res.json({date,slots})
 })
+const SLOT_TAKEN='รอบนี้มีคนจองแล้ว กรุณาเลือกรอบอื่น'
 app.post('/api/bookings', auth, (req,res) => {
  const {venueId,bookingDate,startTime,endTime,totalPrice} = req.body
- if (!venueId || !bookingDate || !startTime || !endTime) return res.status(400).json({error:'เกิดข้อผิดพลาด'})
- if (!validDate(String(bookingDate))) return res.status(400).json({error:'เกิดข้อผิดพลาด'})
+ if (!venueId || !bookingDate || !startTime || !endTime) return res.status(400).json({error:'กรุณาเลือกสนาม วันที่ และเวลาให้ครบ'})
+ if (!validDate(String(bookingDate))) return res.status(400).json({error:'วันที่ไม่ถูกต้อง'})
  const venue=db.prepare("SELECT id,price_per_hour,owner_id,name,review_status,service_status FROM venues WHERE id=?").get(venueId)
  if(!venue) return res.status(404).json({error:'ไม่พบสนาม'})
  if(venue.review_status!=='approved'||venue.service_status!=='active') return res.status(409).json({error:'สนามนี้ยังไม่พร้อมให้บริการ'})
  if(venue.owner_id&&db.prepare('SELECT refund_suspended FROM users WHERE id=?').get(venue.owner_id)?.refund_suspended) return res.status(409).json({error:'เจ้าของสนามถูกระงับการรับจองใหม่ชั่วคราว เนื่องจากมีรายการคืนเงินเกินกำหนด'})
  const clientPrice=Number(totalPrice)
- if(!Number.isFinite(clientPrice)||clientPrice<=0||clientPrice!==Number(venue.price_per_hour)) return res.status(400).json({error:'เกิดข้อผิดพลาด'})
+ if(!Number.isFinite(clientPrice)||clientPrice<=0||clientPrice!==Number(venue.price_per_hour)) return res.status(409).json({error:'ราคาสนามมีการเปลี่ยนแปลง กรุณารีเฟรชหน้าแล้วลองใหม่'})
  try {
-  if(!/^\d{2}:00$/.test(startTime)||!/^\d{2}:00$/.test(endTime)) return res.status(400).json({error:'เกิดข้อผิดพลาด'})
+  if(!/^\d{2}:00$/.test(startTime)||!/^\d{2}:00$/.test(endTime)) return res.status(400).json({error:'รอบเวลาไม่ถูกต้อง'})
   const startHour=Number(startTime.slice(0,2)),endHour=Number(endTime.slice(0,2))
-  if(startHour<16||startHour>22||endHour!==startHour+1) return res.status(400).json({error:'เกิดข้อผิดพลาด'})
-  if (startTime >= endTime) return res.status(400).json({error:'เกิดข้อผิดพลาด'})
+  if(startHour<16||startHour>22||endHour!==startHour+1) return res.status(400).json({error:'รอบเวลาไม่ถูกต้อง'})
+  if (startTime >= endTime) return res.status(400).json({error:'รอบเวลาไม่ถูกต้อง'})
   const startAt=new Date(`${bookingDate}T${startTime}:00+07:00`)
   const endAt=new Date(`${bookingDate}T${endTime}:00+07:00`)
-  if(Number.isNaN(startAt.getTime())||Number.isNaN(endAt.getTime())) return res.status(400).json({error:'เกิดข้อผิดพลาด'})
-  if(startAt<=new Date() || endAt<=startAt) return res.status(409).json({error:'เกิดข้อผิดพลาด'})
+  if(Number.isNaN(startAt.getTime())||Number.isNaN(endAt.getTime())) return res.status(400).json({error:'รอบเวลาไม่ถูกต้อง'})
+  if(startAt<=new Date() || endAt<=startAt) return res.status(409).json({error:'รอบนี้เริ่มไปแล้ว กรุณาเลือกรอบอื่น'})
   const overlap = db.prepare("SELECT id FROM bookings WHERE venue_id=? AND booking_date=? AND status='confirmed' AND start_time < ? AND end_time > ? LIMIT 1").get(venueId,bookingDate,endTime,startTime)
-  if (overlap) return res.status(409).json({error:'เกิดข้อผิดพลาด'})
-  const reusable = db.prepare("SELECT * FROM bookings WHERE venue_id=? AND booking_date=? AND start_time=? AND status<>'confirmed'").get(venueId,bookingDate,startTime)
-  if (reusable) {
-   db.prepare('DELETE FROM matches WHERE booking_id=?').run(reusable.id)
-   db.prepare('DELETE FROM split_bills WHERE booking_id=?').run(reusable.id)
-   db.prepare("UPDATE bookings SET user_id=?,end_time=?,total_price=?,status='confirmed',created_at=CURRENT_TIMESTAMP WHERE id=?").run(req.user.id,endTime,venue.price_per_hour,reusable.id)
-   if (venue.owner_id && Number(venue.owner_id)!==req.user.id) {
-    const u=db.prepare('SELECT name FROM users WHERE id=?').get(req.user.id)
-    notify(Number(venue.owner_id),'booking','มีการจองสนามใหม่',`${u?.name||'ผู้ใช้งาน'} จองสนาม ${venue.name} วันที่ ${bookingDate} เวลา ${startTime}-${endTime}`)
-   }
-   audit(req.user.id,'booking.reclaim','booking',reusable.id,{venue_id:Number(venueId),booking_date:bookingDate,start_time:startTime,end_time:endTime})
-   return res.status(201).json(db.prepare('SELECT * FROM bookings WHERE id=?').get(reusable.id))
-  }
+  if (overlap) return res.status(409).json({error:SLOT_TAKEN})
   const insertBooking = db.transaction(() => {
    const overlapNow = db.prepare("SELECT id FROM bookings WHERE venue_id=? AND booking_date=? AND status='confirmed' AND start_time < ? AND end_time > ? LIMIT 1").get(venueId,bookingDate,endTime,startTime)
    if (overlapNow) throw new Error('BOOKING_CONFLICT')
@@ -425,7 +416,11 @@ app.post('/api/bookings', auth, (req,res) => {
    notify(Number(venue.owner_id),'booking','มีการจองสนามใหม่',`${u?.name||'ผู้ใช้งาน'} จองสนาม ${venue.name} วันที่ ${bookingDate} เวลา ${startTime}-${endTime}`)
   }
   res.status(201).json(db.prepare('SELECT * FROM bookings WHERE id=?').get(bookingId))
- } catch { res.status(409).json({error:'เกิดข้อผิดพลาด'}) }
+ } catch (e) {
+  if(e.message==='BOOKING_CONFLICT'||e.code==='SQLITE_CONSTRAINT_UNIQUE') return res.status(409).json({error:SLOT_TAKEN})
+  console.error('BOOKING_ERROR',e)
+  res.status(500).json({error:'จองสนามไม่สำเร็จ กรุณาลองใหม่อีกครั้ง'})
+ }
 })
 app.get('/api/bookings/me', auth, (req,res) => res.json(db.prepare("SELECT b.*,v.name venue_name,m.id match_id,m.open_for_join FROM bookings b JOIN venues v ON v.id=b.venue_id LEFT JOIN matches m ON m.booking_id=b.id WHERE b.user_id=? AND b.status='confirmed' AND NOT EXISTS (SELECT 1 FROM split_bills sb WHERE sb.booking_id=b.id AND sb.status='closed') ORDER BY b.booking_date DESC,b.start_time DESC").all(req.user.id)))
 app.get('/api/owner/bookings', auth, (req,res) => {
@@ -832,6 +827,8 @@ const storeImage=(value)=>{
 }
 const canManageStore=(req,product)=>req.user.role==='admin'||(req.user.role==='owner'&&Number(product.owner_id)===Number(req.user.id))
 
+const orderStatusText={confirmed:'ยืนยันแล้ว',preparing:'กำลังเตรียมสินค้า',ready:'พร้อมส่ง / พร้อมรับ',completed:'เสร็จสิ้น',cancelled:'ยกเลิก'}
+
 app.get('/api/store/products',(req,res)=>{
  const rows=db.prepare("SELECT id,owner_id,name,category,description,price,image,active FROM store_products WHERE active=1 ORDER BY category,name,id").all()
  res.json(rows)
@@ -929,7 +926,7 @@ app.patch('/api/store/orders/:id/status',auth,(req,res)=>{
  if(!allowed[order.status]?.includes(status))return res.status(409).json({error:'ไม่สามารถเปลี่ยนสถานะคำสั่งซื้อนี้ได้'})
  db.prepare('UPDATE store_orders SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(status,order.id)
  audit(req.user.id,'store.order.status','store_order',order.id,{status})
- notify(order.user_id,'store_order_update','อัปเดตคำสั่งซื้อ',`คำสั่งซื้อ #${order.id} เปลี่ยนสถานะเป็น ${status}`)
+ notify(order.user_id,'store_order_update','อัปเดตคำสั่งซื้อ',`คำสั่งซื้อ #${order.id} เปลี่ยนสถานะเป็น “${orderStatusText[status]}”`)
  res.json({ok:true,id:order.id,status})
 })
 
@@ -1025,6 +1022,7 @@ app.post('/api/tournaments/:id/matches/:matchId/result',auth,(req,res)=>{
  res.json(outcome)
 })
 
+ensureDemoAccounts(db)
 app.listen(PORT, HOST, () => console.log('MatchSoccer API running on '+HOST+':'+PORT))
 
 // Venue onboarding + admin review workflow

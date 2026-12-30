@@ -140,6 +140,7 @@ body{font-family:"Leelawadee UI","Tahoma","Segoe UI",sans-serif}
 .team-card-main small,.team-card-meta small,.team-empty{color:var(--ms-muted)}
 .team-card-meta b,.team-card-action{color:var(--ms-gold)}
 .danger{background:#482b29;color:#ffd8d3;border-color:#85534d}
+.danger:hover:not(:disabled){background:#5a3633}
 .auth-error,.admin-error,.owner-error{color:#ffc0b8}
 .modal,.auth-overlay{background:rgba(4,10,7,.78);backdrop-filter:blur(7px)}
 /* Store module: keep its own layout, bring contrast and surfaces into the app palette */
