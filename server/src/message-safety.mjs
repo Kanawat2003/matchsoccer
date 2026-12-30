@@ -1,8 +1,12 @@
-const MOJIBAKE_RE=/[ÃÂà-ÿ]|เธ.|เน.|เเธ|€|™|œ|š|‡|‰|›|‹|†|ƒ|\u0080-\u009F/
+const MOJIBAKE_RE=/[ÃÂà-ÿ]|€|™|œ|š|‡|‰|›|‹|†|ƒ|\u0080-\u009F/
+// UTF-8 Thai misread as Windows-874 turns each letter into เธ or เน plus one more character.
+// Real words such as เนย, เนเธอร์แลนด์ and เธอ contain these pairs too, so a plain Thai third
+// character only counts as broken when at least three groups follow each other.
+const BROKEN_THAI_RE=/เ[ธน][\u0080-\u00A0€…‘’“”•–—]|(?:เ[ธน][\u0080-\u00A0€…‘’“”•–—ก-ฟ]){3}/
 export const isBrokenThai = (value) => {
  if(typeof value !== 'string') return false
  if(value.includes('�') || /[\u0080-\u009F]/.test(value)) return true
- return MOJIBAKE_RE.test(value)
+ return MOJIBAKE_RE.test(value) || BROKEN_THAI_RE.test(value)
 }
 export const fallbackMessage = (status) => {
  if(status===400) return 'ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบข้อมูลแล้วลองใหม่อีกครั้ง'
