@@ -14,5 +14,8 @@ jobs:
           (/tmp/sqld --db-path /tmp/sq --http-listen-addr 127.0.0.1:8080 --grpc-listen-addr 127.0.0.1:5001 > /tmp/sqld.log 2>&1 &)
           sleep 3
           mkdir /tmp/p && cp server/turso-remote-test.mjs /tmp/p/t.mjs && cd /tmp/p && npm init -y >/dev/null && npm i --silent libsql@0.5.29
-          TURSO_DATABASE_URL=http://127.0.0.1:8080 timeout 120 node t.mjs || echo "::error::exit $?"
+          export TURSO_DATABASE_URL=http://127.0.0.1:8080
+          (timeout 50 node t.mjs remote > a.log 2>&1 || echo "::error::remote exit $?" >> a.log) &
+          (timeout 50 node t.mjs replica > b.log 2>&1 || echo "::error::replica exit $?" >> b.log) &
+          sleep 22; for i in $(seq 30); do pgrep -f t.mjs >/dev/null || break; sleep 1; done; cat a.log b.log
           tail -5 /tmp/sqld.log

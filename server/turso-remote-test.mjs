@@ -1,8 +1,9 @@
 import Database from 'libsql'
 const url=process.env.TURSO_DATABASE_URL
-const out=(k,f)=>{const t=Date.now();let r;try{r=JSON.stringify(f())}catch(e){r='ERR '+e.code+' '+e.message}console.log(`::notice::${k} | ${r} | ${Date.now()-t}ms`)}
+const lines=[]
+const out=(k,f)=>{const t=Date.now();let r;try{r=JSON.stringify(f())}catch(e){r='ERR '+e.code+' '+e.message}lines.push(`${k} | ${r} | ${Date.now()-t}ms`)}
 const sleep=s=>new Promise(r=>setTimeout(r,s*1000))
-for(const mode of ['remote','replica']){
+for(const mode of [process.argv[2]]){
  const p=mode+'_'
  const db=mode==='remote'?new Database(url,{}):new Database('/tmp/r.db',{syncUrl:url})
  const L=(k,f)=>out(mode+' '+k,f)
@@ -23,7 +24,7 @@ for(const mode of ['remote','replica']){
  L('cascade',()=>{db.prepare(`DELETE FROM ${p}a WHERE n='y'`).run();return db.prepare(`SELECT * FROM ${p}b`).all()})
  L('alter dup',()=>db.exec(`ALTER TABLE ${p}a ADD COLUMN n TEXT`))
  const st=db.prepare(`INSERT INTO ${p}a(n) VALUES(?)`)
- await sleep(15)
+ await sleep(12)
  L('idle: reused stmt',()=>st.run('i1'))
  L('idle: fk',()=>db.pragma('foreign_keys'))
  L('idle: new stmt',()=>db.prepare(`INSERT INTO ${p}a(n) VALUES(?)`).run('i2'))
@@ -31,4 +32,5 @@ for(const mode of ['remote','replica']){
  L('idle: tx',()=>db.transaction(()=>db.prepare(`SELECT COUNT(*) c FROM ${p}a`).get())())
  L('big',()=>{db.prepare(`INSERT INTO ${p}a(n) VALUES(?)`).run('z'.repeat(900000));return db.prepare(`SELECT length(n) l FROM ${p}a ORDER BY id DESC LIMIT 1`).get()})
 }
+console.log('::notice::'+lines.join('%0A'))
 process.exit(0)
