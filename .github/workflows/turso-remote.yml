@@ -4,7 +4,8 @@ permissions: { contents: read }
 jobs:
   flows:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 5
+    strategy: { fail-fast: false, matrix: { delay: [0, 35] } }
     defaults: { run: { working-directory: server } }
     steps:
       - uses: actions/checkout@v4
@@ -12,12 +13,12 @@ jobs:
         with: { node-version: 24, cache: npm, cache-dependency-path: server/package-lock.json }
       - run: npm ci
       - run: curl -sSfL https://github.com/tursodatabase/libsql/releases/download/libsql-server-v0.24.32/libsql-server-x86_64-unknown-linux-gnu.tar.xz | tar xJ --strip-components=1 -C /tmp
-      - name: Main flows with a 70 ms round trip to the database
+      - name: Main flows, with ${{ matrix.delay }} ms added each way
         env:
           TURSO_DATABASE_URL: http://127.0.0.1:8080
           RESTART_DB: pkill -x sqld; sleep 1; (/tmp/sqld --db-path /tmp/sq --http-listen-addr 127.0.0.1:8080 > /tmp/sqld2.log 2>&1 &); sleep 2
         run: |
           (/tmp/sqld --db-path /tmp/sq --http-listen-addr 127.0.0.1:8080 > /tmp/sqld.log 2>&1 &)
           sleep 2
-          sudo tc qdisc add dev lo root netem delay 35ms
-          timeout 150 node turso-remote-test.mjs
+          sudo tc qdisc add dev lo root netem delay ${{ matrix.delay }}ms
+          node turso-remote-test.mjs

@@ -35,6 +35,13 @@ const person = (name) => ({name, email: `${name}-${stamp}@example.test`, passwor
 const day = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString('en-CA', {timeZone: 'Asia/Bangkok'})
 const slot = (n, h) => ({venueId: 1, bookingDate: day(n), startTime: `${h}:00`, endTime: `${h + 1}:00`, totalPrice: 1200})
 
+const finish = () => {
+ server?.kill('SIGKILL')
+ console.log(report.join('\n'))
+ if (process.env.GITHUB_ACTIONS) console.log(`::${process.exitCode ? 'error' : 'notice'}::` + report.join('%0A'))
+}
+setTimeout(() => { report.push('FAILED: over 100 seconds'); process.exitCode = 1; finish(); process.exit() }, 100000).unref()
+
 try {
  await start()
  const a = person('host'), b = person('guest')
@@ -89,7 +96,5 @@ try {
  report.push('FAILED ' + error.message)
  process.exitCode = 1
 } finally {
- server?.kill('SIGKILL')
- console.log(report.join('\n'))
- if (process.env.GITHUB_ACTIONS) console.log(`::${process.exitCode ? 'error' : 'notice'}::` + report.join('%0A'))
+ finish()
 }
