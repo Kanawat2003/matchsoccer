@@ -2,7 +2,7 @@ import Database from 'better-sqlite3'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
-const file = 'C:/porsball/server/data/porsball.db'
+const file = 'C:/matchsoccer/server/data/porsball.db'
 mkdirSync(dirname(file), { recursive: true })
 const db = new Database(file)
 db.pragma('journal_mode = WAL')
@@ -70,9 +70,9 @@ try { db.exec('CREATE INDEX IF NOT EXISTS idx_user_reliability_score ON user_rel
 
 
 const venueSeed = [
- [1,'Goal Arena Rama 9','พระราม 9 · 2.3 กม.','ถนนพระราม 9 กรุงเทพฯ',4.8,1200,1,'5v5,7v7'],
- [2,'SoccerPro Ladprao','ลาดพร้าว · 4.1 กม.','ลาดพร้าว กรุงเทพฯ',4.6,900,1,'5v5,7v7'],
- [3,'Kick Off Stadium','รัชดา · 6.3 กม.','รัชดา กรุงเทพฯ',4.7,1000,0,'5v5,7v7,11v11']
+ [1,'Goal Arena Rama 9','พระราม 9 ห่าง 2.3 กม.','ถนนพระราม 9 กรุงเทพฯ',4.8,1200,1,'5v5,7v7'],
+ [2,'SoccerPro Ladprao','ลาดพร้าว ห่าง 4.1 กม.','ลาดพร้าว กรุงเทพฯ',4.6,900,1,'5v5,7v7'],
+ [3,'Kick Off Stadium','รัชดา ห่าง 6.3 กม.','รัชดา กรุงเทพฯ',4.7,1000,0,'5v5,7v7,11v11']
 ]
 const count = db.prepare('SELECT COUNT(*) AS n FROM venues').get().n
 if (!count) {
@@ -168,3 +168,108 @@ try {
   setFacility.run(Number(f.lastInsertRowid),v.id)
  }
 } catch (error) { console.error('facility backfill failed', error) }
+
+
+// Store catalog and order tables. This migration is additive; existing booking tables and IDs are untouched.
+try { db.exec(`
+CREATE TABLE IF NOT EXISTS store_products (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+ name TEXT NOT NULL,
+ category TEXT NOT NULL DEFAULT 'อื่นๆ',
+ description TEXT NOT NULL DEFAULT '',
+ price INTEGER NOT NULL CHECK(price>=0),
+ image TEXT,
+ active INTEGER NOT NULL DEFAULT 1,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_store_products_active ON store_products(active,category,id);
+CREATE TABLE IF NOT EXISTS store_orders (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ user_id INTEGER NOT NULL REFERENCES users(id),
+ venue_id INTEGER NOT NULL REFERENCES venues(id),
+ fulfillment TEXT NOT NULL CHECK(fulfillment IN ('delivery_request','pickup')),
+ delivery_point TEXT NOT NULL DEFAULT '',
+ customer_note TEXT NOT NULL DEFAULT '',
+ subtotal INTEGER NOT NULL,
+ delivery_fee INTEGER NOT NULL DEFAULT 0,
+ total INTEGER NOT NULL,
+ status TEXT NOT NULL DEFAULT 'pending',
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS store_order_items (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ order_id INTEGER NOT NULL REFERENCES store_orders(id) ON DELETE CASCADE,
+ product_id INTEGER REFERENCES store_products(id) ON DELETE SET NULL,
+ product_name TEXT NOT NULL,
+ unit_price INTEGER NOT NULL,
+ quantity INTEGER NOT NULL CHECK(quantity > 0),
+ line_total INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_store_orders_user ON store_orders(user_id,created_at);
+CREATE INDEX IF NOT EXISTS idx_store_orders_venue ON store_orders(venue_id,status,created_at);
+`) } catch (error) { console.error('store schema migration failed', error) }
+
+try {
+ const n=db.prepare('SELECT COUNT(*) n FROM store_products').get().n
+ if(!n){
+  const add=db.prepare('INSERT INTO store_products(owner_id,name,category,description,price,image) VALUES(NULL,?,?,?,?,?)')
+  add.run('น้ำเปล่า','เครื่องดื่ม','น้ำดื่มเย็น สดชื่น',10,'/store-products/water.jpg')
+  add.run('น้ำสปอนเซอร์','เครื่องดื่ม','เครื่องดื่มเกลือแร่ เติมพลังระหว่างเล่น',15,'/store-products/sponsor.jpg')
+  add.run('ขนม','ของว่าง','ของว่างทานเล่นหลังออกกำลังกาย',20,'/store-products/snack.jpeg')
+ }
+} catch (error) { console.error('store product seed failed', error) }
+
+
+// Knockout tournament mode - additive migration; existing MatchSoccer tables are untouched.
+try {
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS tournaments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  organizer_id INTEGER NOT NULL REFERENCES users(id),
+  team_limit INTEGER NOT NULL CHECK(team_limit BETWEEN 2 AND 128),
+  players_per_side INTEGER NOT NULL CHECK(players_per_side IN (7,11)),
+  status TEXT NOT NULL DEFAULT 'in_progress',
+  champion_team_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE TABLE IF NOT EXISTS tournament_teams (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  seed_no INTEGER NOT NULL,
+  UNIQUE(tournament_id,name),
+  UNIQUE(tournament_id,seed_no)
+ );
+ CREATE TABLE IF NOT EXISTS tournament_matches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+  round_no INTEGER NOT NULL,
+  match_no INTEGER NOT NULL,
+  team_a_id INTEGER REFERENCES tournament_teams(id),
+  team_b_id INTEGER REFERENCES tournament_teams(id),
+  winner_team_id INTEGER REFERENCES tournament_teams(id),
+  UNIQUE(tournament_id,round_no,match_no)
+ );
+ CREATE INDEX IF NOT EXISTS idx_tournament_matches ON tournament_matches(tournament_id,round_no,match_no);
+ CREATE INDEX IF NOT EXISTS idx_tournaments_organizer ON tournaments(organizer_id,status,created_at);
+ `)
+} catch(error) { console.error('tournament schema migration failed',error) }
+
+// Upgrade the earlier 8/16/32-team restriction while preserving any existing tournament records.
+try {
+ const sql=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='tournaments'").get()?.sql||''
+ if(/CHECK\s*\(\s*team_limit\s+IN\s*\(\s*8\s*,\s*16\s*,\s*32/i.test(sql) || /CHECK\s*\(\s*players_per_side\s+IN\s*\(\s*7\s*,\s*12/i.test(sql)){
+  db.pragma('foreign_keys = OFF')
+  db.exec("BEGIN; CREATE TABLE tournaments_new (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,organizer_id INTEGER NOT NULL REFERENCES users(id),team_limit INTEGER NOT NULL CHECK(team_limit BETWEEN 2 AND 128),players_per_side INTEGER NOT NULL CHECK(players_per_side IN (7,11)),status TEXT NOT NULL DEFAULT 'in_progress',champion_team_id INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); INSERT INTO tournaments_new SELECT * FROM tournaments; DROP TABLE tournaments; ALTER TABLE tournaments_new RENAME TO tournaments; COMMIT;")
+  db.pragma('foreign_keys = ON')
+ }
+} catch(error) {
+ try { db.exec('ROLLBACK') } catch {}
+ db.pragma('foreign_keys = ON')
+ console.error('tournament team-count migration failed',error)
+}
+

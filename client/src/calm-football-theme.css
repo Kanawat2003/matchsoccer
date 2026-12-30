@@ -1,0 +1,213 @@
+/* MatchSoccer Calm Football Theme — scoped visual layer; no component logic changes */
+:root{
+  color-scheme:dark;
+  --ms-bg:#101a18;
+  --ms-bg-soft:#15221e;
+  --ms-panel:#1b2b25;
+  --ms-panel-raised:#22362e;
+  --ms-line:#3a5146;
+  --ms-text:#f1f4ed;
+  --ms-muted:#c0cdc4;
+  --ms-muted-2:#a9b9ae;
+  --ms-accent:#a9bf8d;
+  --ms-accent-strong:#8fa977;
+  --ms-gold:#d7bd82;
+  --ms-danger:#e5a09a;
+}
+html,body{background:var(--ms-bg);color:var(--ms-text)}
+body{font-family:"Leelawadee UI","Tahoma","Segoe UI",sans-serif}
+.app{
+  color:var(--ms-text);
+  background:
+    radial-gradient(ellipse at 80% 0%,rgba(117,145,102,.12),transparent 34%),
+    linear-gradient(180deg,#111c19 0%,#101a18 58%,#0d1714 100%);
+}
+.app header{
+  background:rgba(15,26,22,.96);
+  border-bottom:1px solid var(--ms-line);
+  box-shadow:0 8px 24px rgba(0,0,0,.22);
+  backdrop-filter:blur(14px);
+}
+.brand span,.eyebrow,.link,.badge,.navitem.active{color:var(--ms-accent)}
+.location{color:var(--ms-muted)}
+.login,.primary,.confirm,.auth-submit{
+  background:var(--ms-accent);
+  color:#172219;
+  border:1px solid #c1d0ad;
+  box-shadow:none;
+  font-weight:800;
+}
+.login:hover,.primary:hover,.confirm:hover,.auth-submit:hover{background:#bacba4;filter:none;transform:translateY(-1px);box-shadow:0 5px 14px #0003}
+.hero{
+  background:
+    linear-gradient(105deg,rgba(24,43,35,.98),rgba(28,48,39,.94) 58%,rgba(39,54,42,.9));
+  border-bottom:1px solid var(--ms-line);
+}
+.hero:before{background:rgba(169,191,141,.08);filter:blur(45px)}
+.hero:after{border-color:rgba(215,189,130,.16);box-shadow:none}
+.hero h1,.section-head h1,.section-head h2,.page h1{color:var(--ms-text)}
+.eyebrow{letter-spacing:.08em}
+.sub,.section-head p,.page>p:not(.eyebrow){color:var(--ms-muted)}
+.hero-ball{filter:drop-shadow(0 14px 20px rgba(0,0,0,.32));animation:none}
+.search{
+  background:#f1f3ec;color:#1c2922;border:1px solid #d2dbcf;
+  box-shadow:0 12px 28px rgba(0,0,0,.2)
+}
+.search input{background:transparent;color:#1c2922}
+.search input::placeholder{color:#68776c;opacity:1}
+.search button{background:#425f4a;color:#fff}
+.chips button{
+  background:#1c2c25;border:1px solid var(--ms-line);color:var(--ms-muted);
+}
+.chips button:hover{border-color:var(--ms-accent);color:var(--ms-text)}
+.chips .active{background:var(--ms-accent);border-color:var(--ms-accent);color:#172219;box-shadow:none}
+.pitch-card,.match-card,.panel,.owner-grid>div,
+.owner-dashboard .owner-card,.owner-booking-card,.owner-booking-summary>div,
+.admin-page .admin-stats>div{
+  background:linear-gradient(145deg,#20332b,#192922);
+  border:1px solid var(--ms-line);color:var(--ms-text);
+  box-shadow:0 10px 25px rgba(0,0,0,.2);
+}
+.pitch-card:hover,.match-card:hover,.owner-dashboard .owner-card:hover,.owner-booking-card:hover{
+  border-color:#829b70;box-shadow:0 13px 30px rgba(0,0,0,.26);transform:translateY(-2px)
+}
+.pitch-photo{background:linear-gradient(135deg,#344e3b,#71835c)}
+.pitch-photo small{background:rgba(15,26,22,.88);color:#f5e7bd}
+.pitch-body h3,.match-card h3,.owner-dashboard h1,.owner-dashboard h2,.owner-dashboard h3,
+.owner-bookings h1,.owner-bookings h2{color:var(--ms-text)}
+.pitch-body p,.match-card p,.owner-booking-card p{color:var(--ms-muted)}
+.rating,.card-foot b,.match-card>b,.owner-dashboard .owner-business-grid b{color:var(--ms-gold)}
+.pitch-status,.card-foot em,.avatars,.owner-booking-summary span{color:var(--ms-muted-2)}
+.card-foot button,.match-card>div:last-child button{
+  background:#30483a;color:#e6eddf;border:1px solid #506a55;border-radius:10px
+}
+.card-foot button:hover,.match-card>div:last-child button:hover{background:#405b46;color:#fff}
+.match-icon{background:#30483a;border:1px solid #506a55}
+.bottom{background:rgba(15,26,22,.97);border-top:1px solid var(--ms-line);box-shadow:0 -8px 24px #0003}
+.navitem{color:#b0beb4}
+.navitem:hover{color:#fff}
+.navitem.active{color:var(--ms-accent)}
+.page,.profile-head{background:#192923;border:1px solid var(--ms-line);color:var(--ms-text)}
+.stats div,.owner-grid>div{background:#20332a;border:1px solid var(--ms-line)}
+.stats b,.owner-grid b{color:var(--ms-text)}
+.stats span,.owner-grid span,.owner-grid small{color:var(--ms-muted)}
+.avatar{background:var(--ms-accent);color:#172219}
+.progress,.rank-progress{background:#34483c}
+.progress span,.rank-progress span{background:var(--ms-accent-strong);box-shadow:none}
+.gamification-head p,.gamification-head>strong,.match-age-summary,.recommended-score{color:var(--ms-gold)}
+.panel p{color:var(--ms-muted);border-bottom-color:rgba(220,235,222,.1)}
+.point-row small,.history-row small,.history-row>span{color:var(--ms-muted)}
+.point-row>strong,.dashboard-title>span{color:var(--ms-accent)}
+.booking,.facility-picker,.auth-box{
+  background:#1b2b25;color:var(--ms-text);border:1px solid var(--ms-line);
+  box-shadow:0 24px 70px rgba(0,0,0,.58)
+}
+.booking-content h2,.booking-content h3,.facility-picker-content h2,.facility-picker-content h3,
+.auth-box h2,.auth-logo b{color:var(--ms-text)}
+.booking-content p,.facility-picker-content>p,.auth-box p{color:var(--ms-muted)}
+.booking-content input[type=date],.date-row>*,.slots button,.auth-box input,.auth-box select,
+.owner-dashboard input,.owner-dashboard select,.owner-dashboard textarea,
+.admin-page input,.admin-page select,.admin-page textarea{
+  background:#111e19;color:var(--ms-text);border:1px solid #506459
+}
+.auth-box input::placeholder,.owner-dashboard input::placeholder,.admin-page input::placeholder{color:#a9b8ad;opacity:1}
+.auth-box label,.owner-dashboard label,.admin-page label{color:#e0e8df}
+.auth-box .field-help,.field-help{color:var(--ms-muted)}
+.auth-logo span{color:var(--ms-accent)}
+.auth-x,.close{background:#34483c;color:#fff;border:1px solid #64786a}
+.date-row b,.slots .selected{background:#354b39;border-color:var(--ms-accent);color:#f1f4ed}
+.slots button{color:var(--ms-text)}
+.slots button small{color:var(--ms-muted)}
+.confirm,.auth-submit{background:var(--ms-accent);color:#172219}
+.notification-panel{background:#1b2b25;border:1px solid var(--ms-line);color:var(--ms-text)}
+.notification{background:#24372e;color:var(--ms-text);border-bottom-color:var(--ms-line)}
+.notification span,.notification small,.notification.read{color:var(--ms-muted)}
+.notification-empty{color:var(--ms-muted)}
+.admin-row{border-bottom-color:var(--ms-line)}
+.admin-row span,.admin-row small,.owner-booking-user span{color:var(--ms-muted)}
+.admin-row select{background:#111e19;color:var(--ms-text);border-color:#506459}
+.owner-booking-summary span{color:var(--ms-muted)}
+.owner-booking-filters button,.admin-booking-filters button,.admin-role-filters button{
+  background:#23372d;color:var(--ms-muted);border:1px solid var(--ms-line)
+}
+.owner-booking-filters button.active,.admin-booking-filters button.active,.admin-role-filters button.active{
+  background:#354b39;color:#eaf0e5;border-color:var(--ms-accent)
+}
+.field-type-badge,.team-count{background:#34483a;color:#e6eddf;border-color:#61765c}
+.recommended-matches{background:#20332a;border-color:#526b50}
+.recommended-item{background:#182820;border-color:var(--ms-line);color:var(--ms-text)}
+.team-card{background:linear-gradient(135deg,#263d30,#1b2b25);border-color:var(--ms-line);color:var(--ms-text)}
+.team-card-main small,.team-card-meta small,.team-empty{color:var(--ms-muted)}
+.team-card-meta b,.team-card-action{color:var(--ms-gold)}
+.danger{background:#482b29;color:#ffd8d3;border-color:#85534d}
+.auth-error,.admin-error,.owner-error{color:#ffc0b8}
+.modal,.auth-overlay{background:rgba(4,10,7,.78);backdrop-filter:blur(7px)}
+/* Store module: keep its own layout, bring contrast and surfaces into the app palette */
+.shop-page{color:var(--ms-text);background:transparent}
+.shop-hero{background:linear-gradient(115deg,#263f31,#40583d);color:#f4f5ed;border:1px solid #60745b}
+.shop-kicker{color:#e0d2a7}.shop-hero p{color:#e0e8dc}
+.shop-toolbar h2,.shop-checkout h2,.shop-product-info h3,.shop-orders h2,.shop-my-orders-head h2{color:var(--ms-text)}
+.shop-toolbar p,.shop-checkout p,.shop-product-info p,.shop-footnote,.shop-my-order-card small{color:var(--ms-muted)}
+.shop-cart-count{background:#354b39;color:#f1f4ed}
+.shop-categories button{background:#1b2b25;color:var(--ms-muted);border-color:var(--ms-line)}
+.shop-categories button.selected{background:var(--ms-accent);color:#172219;border-color:var(--ms-accent)}
+.shop-card,.shop-checkout,.shop-adminbar,.shop-order-card,.shop-my-order-card,.shop-editor{
+  background:#1b2b25;color:var(--ms-text);border:1px solid var(--ms-line);box-shadow:0 9px 25px #0003
+}
+.shop-product-art,.shop-product-art.sponsor,.shop-product-art.snack{background:#263b30}
+.shop-product-info small,.shop-buy-row strong,.shop-total strong,.shop-order-title b,.shop-my-order-title b{color:var(--ms-gold)}
+.shop-product-info p,.shop-total span,.shop-order-card p,.shop-my-order-card p{color:var(--ms-muted)}
+.shop-buy-row>button,.shop-checkout>button,.shop-order-note button,.shop-adminbar>button{
+  background:var(--ms-accent);color:#172219
+}
+.shop-qty button{background:#354b39;color:#f1f4ed}
+.shop-notice,.shop-order-note{background:#2d4334;color:#e7eee4}
+.shop-adminbar p,.shop-inventory,.shop-order-summary{color:var(--ms-muted)}
+.shop-inventory{border-color:var(--ms-line)}
+.shop-inventory-row{border-bottom-color:var(--ms-line)}
+.shop-editor label,.shop-editor-head h2{color:var(--ms-text)}
+.shop-editor input:not([type=file]),.shop-editor textarea,.shop-checkout-editor select,.shop-order-card select{
+  background:#111e19;color:var(--ms-text);border-color:#506459
+}
+.shop-editor-buttons button{background:#263b30;color:var(--ms-text);border-color:var(--ms-line)}
+.shop-editor-buttons button+button{background:var(--ms-accent);color:#172219;border-color:var(--ms-accent)}
+.shop-editor-head button{background:#354b39;color:#fff}
+/* Tournament module: calm pitch-board surfaces with readable controls */
+.tournament-page{color:var(--ms-text)}
+.tournament-hero{background:linear-gradient(120deg,#263e30,#344a37);border-color:#526b50;color:var(--ms-text)}
+.tournament-hero h1,.tournament-create h2,.tournament-list-head h2,.tournament-event-head h3{color:var(--ms-text)}
+.tournament-hero p:not(.eyebrow),.tournament-event-head p,.tournament-empty{color:var(--ms-muted)}
+.tournament-form label{color:#e0e8df}
+.tournament-form input,.tournament-form select,.tournament-form textarea{
+  background:#111e19;color:var(--ms-text);border-color:#506459
+}
+.tournament-form small{color:var(--ms-muted)}
+.tournament-meta span,.tournament-status{background:#34483a;color:#e6eddf}
+.tournament-list-head button{background:#263b30;color:var(--ms-text);border-color:var(--ms-line)}
+.tournament-alert{background:#453b28;border-color:#77623b;color:#f3e3bd}
+.tournament-champion{background:#3b4630;color:#f0e5c5}
+.bracket-round h4{color:#d5c18f}
+.bracket-game{background:#1b2b25;border-color:var(--ms-line)}
+.bracket-game button{background:#263b30;color:var(--ms-text);border-color:#506459}
+.bracket-game button.winner{background:#354b39;border-color:var(--ms-accent);color:#f1f4ed}
+.tournament-error{color:#ffc0b8}.tournament-notice{color:#c4d9aa}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{
+  outline:2px solid var(--ms-gold);outline-offset:3px
+}
+@media(max-width:800px){
+  .hero{padding:48px 20px 44px}
+  .shop-page{padding:16px 14px 105px}
+}
+@media(prefers-reduced-motion:reduce){
+  .app *, .app *:before, .app *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+
+/* Facility picker: keep field choices readable and match the football palette. */
+.facility-field-card{background:var(--ms-panel-raised);color:var(--ms-text);border-color:var(--ms-line)}
+.facility-field-card:hover{background:#2b4436;border-color:var(--ms-accent)}
+.facility-field-card strong{color:var(--ms-text)}
+.facility-field-card span{color:var(--ms-gold)}
+.facility-field-card small{color:var(--ms-muted)}
+.facility-field-card em{color:var(--ms-accent)}
+@media(max-width:900px){.facility-field-grid{grid-template-columns:1fr}}
+@media(max-width:700px){.facility-picker-photo{height:180px;min-height:180px}.facility-picker-photo img{width:100%;height:100%;object-fit:cover}}

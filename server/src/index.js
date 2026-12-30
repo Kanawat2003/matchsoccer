@@ -823,6 +823,208 @@ app.patch('/api/admin/venues/:id/owner', auth, (req,res) => {
  res.json(db.prepare(`${publicVenueSelect} WHERE v.id=?`).get(venue.id))
 })
 
+// Store catalog and on-field orders. Prices are always recalculated from the database.
+const storeImage=(value)=>{
+ if(value==null||value==='')return null
+ const x=String(value)
+ if(/^\/store-products\/[A-Za-z0-9._-]+$/.test(x))return x
+ return /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/i.test(x)&&x.length<=900000?x:null
+}
+const canManageStore=(req,product)=>req.user.role==='admin'||(req.user.role==='owner'&&Number(product.owner_id)===Number(req.user.id))
+
+app.get('/api/store/products',(req,res)=>{
+ const rows=db.prepare("SELECT id,owner_id,name,category,description,price,image,active FROM store_products WHERE active=1 ORDER BY category,name,id").all()
+ res.json(rows)
+})
+app.get('/api/store/manage-products',auth,(req,res)=>{
+ if(!['admin','owner'].includes(req.user.role))return res.status(403).json({error:'เฉพาะเจ้าของสนามและแอดมินเท่านั้น'})
+ const rows=req.user.role==='admin'
+  ?db.prepare('SELECT * FROM store_products ORDER BY active DESC,id DESC').all()
+  :db.prepare('SELECT * FROM store_products WHERE owner_id=? ORDER BY active DESC,id DESC').all(req.user.id)
+ res.json(rows)
+})
+app.post('/api/store/products',auth,(req,res)=>{
+ if(!['admin','owner'].includes(req.user.role))return res.status(403).json({error:'ไม่มีสิทธิ์จัดการสินค้า'})
+ const name=String(req.body.name||'').trim(),category=String(req.body.category||'อื่นๆ').trim(),description=String(req.body.description||'').trim(),price=Number(req.body.price),image=req.body.image?storeImage(req.body.image):null
+ if(!name||name.length>100||!category||category.length>50||description.length>300||!Number.isInteger(price)||price<0)return res.status(400).json({error:'กรุณาตรวจสอบชื่อ หมวดหมู่ รายละเอียด และราคา'})
+ if(req.body.image&&!image)return res.status(400).json({error:'รูปภาพไม่ถูกต้องหรือมีขนาดใหญ่เกินไป'})
+ let ownerId=req.user.role==='owner'?req.user.id:null
+ if(req.user.role==='admin'&&req.body.ownerId!==undefined&&req.body.ownerId!==null&&req.body.ownerId!==''){
+  ownerId=Number(req.body.ownerId)
+  if(!Number.isInteger(ownerId)||!db.prepare("SELECT id FROM users WHERE id=? AND role='owner'").get(ownerId))return res.status(400).json({error:'ไม่พบเจ้าของสนามที่ระบุ'})
+ }
+ const r=db.prepare('INSERT INTO store_products(owner_id,name,category,description,price,image) VALUES(?,?,?,?,?,?)').run(ownerId,name,category,description,price,image)
+ audit(req.user.id,'store.product.create','store_product',Number(r.lastInsertRowid),{name})
+ res.status(201).json(db.prepare('SELECT * FROM store_products WHERE id=?').get(r.lastInsertRowid))
+})
+app.patch('/api/store/products/:id',auth,(req,res)=>{
+ if(!['admin','owner'].includes(req.user.role))return res.status(403).json({error:'ไม่มีสิทธิ์จัดการสินค้า'})
+ const p=db.prepare('SELECT * FROM store_products WHERE id=?').get(req.params.id)
+ if(!p)return res.status(404).json({error:'ไม่พบสินค้า'})
+ if(!canManageStore(req,p))return res.status(403).json({error:'คุณแก้ไขได้เฉพาะสินค้าของคุณ'})
+ const name=String(req.body.name??p.name).trim(),category=String(req.body.category??p.category).trim(),description=String(req.body.description??p.description).trim(),price=Number(req.body.price??p.price)
+ const image=req.body.image===undefined?p.image:(req.body.image?storeImage(req.body.image):null)
+ const active=req.body.active===undefined?p.active:(req.body.active?1:0)
+ if(!name||name.length>100||!category||category.length>50||description.length>300||!Number.isInteger(price)||price<0)return res.status(400).json({error:'กรุณาตรวจสอบข้อมูลสินค้าและราคา'})
+ if(req.body.image&&!image)return res.status(400).json({error:'รูปภาพไม่ถูกต้องหรือมีขนาดใหญ่เกินไป'})
+ db.prepare('UPDATE store_products SET name=?,category=?,description=?,price=?,image=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(name,category,description,price,image,active,p.id)
+ audit(req.user.id,'store.product.update','store_product',p.id,{name,price,active})
+ res.json(db.prepare('SELECT * FROM store_products WHERE id=?').get(p.id))
+})
+app.delete('/api/store/products/:id',auth,(req,res)=>{
+ if(!['admin','owner'].includes(req.user.role))return res.status(403).json({error:'ไม่มีสิทธิ์จัดการสินค้า'})
+ const p=db.prepare('SELECT * FROM store_products WHERE id=?').get(req.params.id)
+ if(!p)return res.status(404).json({error:'ไม่พบสินค้า'})
+ if(!canManageStore(req,p))return res.status(403).json({error:'คุณนำออกได้เฉพาะสินค้าของคุณ'})
+ db.prepare('UPDATE store_products SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(p.id)
+ audit(req.user.id,'store.product.archive','store_product',p.id,{name:p.name})
+ res.json({ok:true})
+})
+app.post('/api/store/orders',auth,(req,res)=>{
+ const venueId=Number(req.body.venueId),fulfillment=String(req.body.fulfillment||'delivery_request'),deliveryPoint=String(req.body.deliveryPoint||'').trim(),customerNote=String(req.body.customerNote||'').trim(),items=Array.isArray(req.body.items)?req.body.items:[]
+ if(!Number.isInteger(venueId)||!['delivery_request','pickup'].includes(fulfillment)||!items.length||items.length>30||deliveryPoint.length>160||customerNote.length>300)return res.status(400).json({error:'กรุณาตรวจสอบสนาม จุดจัดส่ง และรายการสินค้า'})
+ if(fulfillment==='delivery_request'&&!deliveryPoint)return res.status(400).json({error:'กรุณาระบุจุดที่ต้องการให้จัดส่งภายในสนาม'})
+ const venue=db.prepare("SELECT id,name,owner_id,facility_id FROM venues WHERE id=? AND review_status='approved' AND service_status='active'").get(venueId)
+ if(!venue)return res.status(400).json({error:'ไม่พบสนามหรือสนามยังไม่เปิดให้บริการ'})
+ const ids=items.map(x=>Number(x.productId))
+ if(ids.some(x=>!Number.isInteger(x)||x<=0)||new Set(ids).size!==ids.length)return res.status(400).json({error:'รายการสินค้าไม่ถูกต้อง'})
+ if(items.some(x=>!Number.isInteger(Number(x.quantity))||Number(x.quantity)<1||Number(x.quantity)>50))return res.status(400).json({error:'จำนวนสินค้าต้องอยู่ระหว่าง 1 ถึง 50 ชิ้น'})
+ const products=db.prepare('SELECT id,name,price,active FROM store_products WHERE id IN ('+ids.map(()=>'?').join(',')+')').all(...ids)
+ if(products.length!==ids.length||products.some(p=>!p.active))return res.status(409).json({error:'มีสินค้าบางรายการหมดหรือถูกนำออกจากร้านแล้ว กรุณาตรวจสอบตะกร้า'})
+ const rows=items.map(x=>{const p=products.find(y=>y.id===Number(x.productId)),quantity=Number(x.quantity);return {...p,quantity,lineTotal:p.price*quantity}})
+ const subtotal=rows.reduce((s,x)=>s+x.lineTotal,0),deliveryFee=0,total=subtotal
+ const create=db.transaction(()=>{
+  const result=db.prepare("INSERT INTO store_orders(user_id,venue_id,fulfillment,delivery_point,customer_note,subtotal,delivery_fee,total,status) VALUES(?,?,?,?,?,?,?,?,'pending')").run(req.user.id,venue.id,fulfillment,fulfillment==='delivery_request'?deliveryPoint:'',customerNote,subtotal,deliveryFee,total)
+  const orderId=Number(result.lastInsertRowid),add=db.prepare('INSERT INTO store_order_items(order_id,product_id,product_name,unit_price,quantity,line_total) VALUES(?,?,?,?,?,?)')
+  rows.forEach(p=>add.run(orderId,p.id,p.name,p.price,p.quantity,p.lineTotal))
+  return orderId
+ })
+ let orderId
+ try{orderId=create()}catch(e){return res.status(400).json({error:e.message||'สร้างคำสั่งซื้อไม่สำเร็จ'})}
+ const facilityOwner=venue.facility_id?db.prepare('SELECT owner_id FROM facilities WHERE id=?').get(venue.facility_id)?.owner_id:null
+ const recipients=new Set([venue.owner_id,facilityOwner].filter(Boolean).map(Number))
+ recipients.forEach(ownerId=>notify(ownerId,'store_order','มีคำสั่งซื้อใหม่',`มีคำสั่งซื้อ #${orderId} จากสนาม ${venue.name}`))
+ audit(req.user.id,'store.order.create','store_order',orderId,{venue_id:venue.id,total,fulfillment})
+ res.status(201).json({id:orderId,venueName:venue.name,subtotal,deliveryFee,total,status:'pending',message:'รับคำสั่งซื้อแล้ว รอสนามยืนยันการจัดส่งหรือการรับสินค้า'})
+})
+app.get('/api/store/orders/me',auth,(req,res)=>{
+ const orders=db.prepare('SELECT o.*,v.name venue_name FROM store_orders o JOIN venues v ON v.id=o.venue_id WHERE o.user_id=? ORDER BY o.id DESC LIMIT 50').all(req.user.id)
+ res.json(orders.map(o=>({...o,items:db.prepare('SELECT product_name,unit_price,quantity,line_total FROM store_order_items WHERE order_id=?').all(o.id)})))
+})
+app.get('/api/store/orders/manage',auth,(req,res)=>{
+ if(!['owner','admin'].includes(req.user.role))return res.status(403).json({error:'เฉพาะเจ้าของสนามและแอดมินเท่านั้น'})
+ const orders=req.user.role==='admin'
+  ?db.prepare('SELECT o.*,v.name venue_name,u.name customer_name,u.phone customer_phone FROM store_orders o JOIN venues v ON v.id=o.venue_id JOIN users u ON u.id=o.user_id ORDER BY o.id DESC LIMIT 100').all()
+  :db.prepare('SELECT o.*,v.name venue_name,u.name customer_name,u.phone customer_phone FROM store_orders o JOIN venues v ON v.id=o.venue_id JOIN users u ON u.id=o.user_id WHERE v.owner_id=? OR v.facility_id IN (SELECT id FROM facilities WHERE owner_id=?) ORDER BY o.id DESC LIMIT 100').all(req.user.id,req.user.id)
+ res.json(orders.map(o=>({...o,items:db.prepare('SELECT product_name,unit_price,quantity,line_total FROM store_order_items WHERE order_id=?').all(o.id)})))
+})
+app.patch('/api/store/orders/:id/status',auth,(req,res)=>{
+ if(!['owner','admin'].includes(req.user.role))return res.status(403).json({error:'ไม่มีสิทธิ์จัดการคำสั่งซื้อ'})
+ const order=db.prepare('SELECT o.*,v.owner_id,v.facility_id FROM store_orders o JOIN venues v ON v.id=o.venue_id WHERE o.id=?').get(req.params.id)
+ if(!order)return res.status(404).json({error:'ไม่พบคำสั่งซื้อ'})
+ const facilityOwner=order.facility_id?db.prepare('SELECT owner_id FROM facilities WHERE id=?').get(order.facility_id)?.owner_id:null
+ if(req.user.role!=='admin'&&order.owner_id!==req.user.id&&facilityOwner!==req.user.id)return res.status(403).json({error:'คุณจัดการได้เฉพาะคำสั่งซื้อของสนามคุณ'})
+ const status=String(req.body.status||'')
+ const allowed={pending:['confirmed','cancelled'],confirmed:['preparing','cancelled'],preparing:['ready','cancelled'],ready:['completed','cancelled'],completed:[],cancelled:[]}
+ if(!allowed[order.status]?.includes(status))return res.status(409).json({error:'ไม่สามารถเปลี่ยนสถานะคำสั่งซื้อนี้ได้'})
+ db.prepare('UPDATE store_orders SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(status,order.id)
+ audit(req.user.id,'store.order.status','store_order',order.id,{status})
+ notify(order.user_id,'store_order_update','อัปเดตคำสั่งซื้อ',`คำสั่งซื้อ #${order.id} เปลี่ยนสถานะเป็น ${status}`)
+ res.json({ok:true,id:order.id,status})
+})
+
+
+// Knockout tournament API. Owners can manage only their own events; admins can manage all.
+const tournamentAccess=(req,res)=>{
+ if(req.user.role!=='admin'&&req.user.role!=='owner'){
+  res.status(403).json({error:'โหมดแข่งขันสงวนสิทธิ์สำหรับแอดมินและเจ้าของสนาม'})
+  return false
+ }
+ return true
+}
+app.get('/api/tournaments',auth,(req,res)=>{
+ if(!tournamentAccess(req,res))return
+ const rows=req.user.role==='admin'
+  ?db.prepare('SELECT t.*,champ.name AS champion FROM tournaments t LEFT JOIN tournament_teams champ ON champ.id=t.champion_team_id ORDER BY t.id DESC').all()
+  :db.prepare('SELECT t.*,champ.name AS champion FROM tournaments t LEFT JOIN tournament_teams champ ON champ.id=t.champion_team_id WHERE t.organizer_id=? ORDER BY t.id DESC').all(req.user.id)
+ const getMatches=db.prepare('SELECT tm.id,tm.round_no,tm.match_no,ta.name AS team_a,tb.name AS team_b,tw.name AS winner_team FROM tournament_matches tm LEFT JOIN tournament_teams ta ON ta.id=tm.team_a_id LEFT JOIN tournament_teams tb ON tb.id=tm.team_b_id LEFT JOIN tournament_teams tw ON tw.id=tm.winner_team_id WHERE tm.tournament_id=? ORDER BY tm.round_no,tm.match_no')
+ res.json(rows.map(t=>({...t,matches:getMatches.all(t.id)})))
+})
+app.post('/api/tournaments',auth,(req,res)=>{
+ if(!tournamentAccess(req,res))return
+ const name=String(req.body.name||'').trim()
+ const limit=Number(req.body.teamLimit)
+ const players=Number(req.body.playersPerSide)
+ const teams=Array.isArray(req.body.teams)?req.body.teams.map(x=>String(x??'').trim()):[]
+ if(!name||name.length>100)return res.status(400).json({error:'กรุณาระบุชื่อการแข่งขันไม่เกิน 100 ตัวอักษร'})
+ if(!Number.isInteger(limit)||limit<2||limit>128||![7,11].includes(players))return res.status(400).json({error:'จำนวนทีมต้องอยู่ระหว่าง 2 ถึง 128 ทีม และผู้เล่นต้องมี 7 หรือ 11 คน'})
+ if(teams.length!==limit||teams.some(x=>!x||x.length>80)||new Set(teams.map(x=>x.toLowerCase())).size!==limit)return res.status(400).json({error:'กรุณาระบุชื่อทีมให้ครบตามจำนวนและไม่ซ้ำกัน'})
+ const create=db.transaction(()=>{
+  const t=db.prepare('INSERT INTO tournaments(name,organizer_id,team_limit,players_per_side) VALUES(?,?,?,?)').run(name,req.user.id,limit,players)
+  const tid=Number(t.lastInsertRowid),ids=[]
+  const addTeam=db.prepare('INSERT INTO tournament_teams(tournament_id,name,seed_no) VALUES(?,?,?)')
+  teams.forEach((team,i)=>ids.push(Number(addTeam.run(tid,team,i+1).lastInsertRowid)))
+  const addMatch=db.prepare('INSERT INTO tournament_matches(tournament_id,round_no,match_no,team_a_id,team_b_id,winner_team_id) VALUES(?,?,?,?,?,?)')
+  const bracketSize=2**Math.ceil(Math.log2(Math.max(2,limit)))
+  const totalRounds=Math.log2(bracketSize)
+  const byeCount=bracketSize-limit
+  for(let round=1;round<=totalRounds;round++){
+   const matchCount=bracketSize/Math.pow(2,round)
+   for(let match=1;match<=matchCount;match++){
+    let a=null,b=null,winner=null
+    if(round===1){
+     if(match<=byeCount){a=ids[match-1];winner=a}
+     else{const first=byeCount+(match-byeCount-1)*2;a=ids[first];b=ids[first+1]}
+    }
+    addMatch.run(tid,round,match,a,b,winner)
+   }
+  }
+  for(let match=1;match<=byeCount;match++){
+   const nextMatchNo=Math.ceil(match/2)
+   const column=match%2===1?'team_a_id':'team_b_id'
+   db.prepare('UPDATE tournament_matches SET '+column+'=? WHERE tournament_id=? AND round_no=2 AND match_no=?').run(ids[match-1],tid,nextMatchNo)
+  }
+  return tid
+ })
+ const id=create()
+ audit(req.user.id,'tournament.create','tournament',id,{team_limit:limit,players_per_side:players})
+ res.status(201).json({id,name,team_limit:limit,players_per_side:players,status:'in_progress'})
+})
+app.post('/api/tournaments/:id/matches/:matchId/result',auth,(req,res)=>{
+ if(!tournamentAccess(req,res))return
+ const tid=Number(req.params.id),mid=Number(req.params.matchId),winner=req.body.winner
+ if(!Number.isInteger(tid)||tid<=0||!Number.isInteger(mid)||mid<=0||!['a','b'].includes(winner))return res.status(400).json({error:'ข้อมูลคู่แข่งขันหรือทีมที่ชนะไม่ถูกต้อง'})
+ const event=db.prepare('SELECT * FROM tournaments WHERE id=?').get(tid)
+ if(!event)return res.status(404).json({error:'ไม่พบรายการแข่งขัน'})
+ if(req.user.role!=='admin'&&Number(event.organizer_id)!==Number(req.user.id))return res.status(404).json({error:'ไม่พบรายการแข่งขัน'})
+ if(event.status==='completed')return res.status(409).json({error:'การแข่งขันจบแล้ว'})
+ const result=db.transaction(()=>{
+  const game=db.prepare('SELECT * FROM tournament_matches WHERE id=? AND tournament_id=?').get(mid,tid)
+  if(!game)throw new Error('ไม่พบคู่แข่งขัน')
+  if(game.winner_team_id)throw new Error('คู่นี้บันทึกผลการแข่งขันแล้ว')
+  if(!game.team_a_id||!game.team_b_id)throw new Error('ยังไม่มีทีมแข่งขันครบทั้งสองฝ่าย')
+  const winId=winner==='a'?game.team_a_id:game.team_b_id
+  const totalRounds=Math.log2(2**Math.ceil(Math.log2(Math.max(2,event.team_limit))))
+  if(game.round_no<1||game.round_no>totalRounds)throw new Error('รอบการแข่งขันไม่ถูกต้อง')
+  if(game.round_no===totalRounds){
+   db.prepare('UPDATE tournaments SET status=\'completed\',champion_team_id=? WHERE id=?').run(winId,tid)
+  }else{
+   const nextMatchNo=Math.ceil(game.match_no/2)
+   const column=game.match_no%2===1?'team_a_id':'team_b_id'
+   const next=db.prepare('SELECT * FROM tournament_matches WHERE tournament_id=? AND round_no=? AND match_no=?').get(tid,game.round_no+1,nextMatchNo)
+   if(!next)throw new Error('ไม่พบช่องสำหรับทีมที่ผ่านเข้ารอบ')
+   if(next[column]&&next[column]!==winId)throw new Error('ช่องทีมในรอบถัดไปถูกใช้งานแล้ว')
+   db.prepare('UPDATE tournament_matches SET '+column+'=? WHERE id=?').run(winId,next.id)
+  }
+  db.prepare('UPDATE tournament_matches SET winner_team_id=? WHERE id=?').run(winId,mid)
+  return {ok:true,advanced:game.round_no<totalRounds,champion:game.round_no===totalRounds}
+ })
+ let outcome
+ try{outcome=result()}catch(error){return res.status(409).json({error:error instanceof Error?error.message:'บันทึกผลการแข่งขันไม่สำเร็จ'})}
+ audit(req.user.id,'tournament.result','tournament',tid,{match_id:mid,winner})
+ res.json(outcome)
+})
+
 app.listen(PORT, HOST, () => console.log('MatchSoccer API running on '+HOST+':'+PORT))
 
 // Venue onboarding + admin review workflow
