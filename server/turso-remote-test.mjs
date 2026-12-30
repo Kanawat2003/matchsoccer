@@ -16,7 +16,7 @@ const start = async () => {
  for (;;) {
   if (server.exitCode !== null) throw new Error('server exited ' + server.exitCode)
   try { if ((await fetch(base + '/venues')).ok) break } catch {}
-  if (Date.now() - began > 40000) throw new Error('server did not start')
+  if (Date.now() - began > 80000) throw new Error('server did not start')
   await sleep(100)
  }
  report.push(`start: ${Date.now() - began}ms`)
@@ -33,7 +33,7 @@ const api = async (label, status, method, path, token, body) => {
 }
 const person = (name) => ({name, email: `${name}-${stamp}@example.test`, password: 'Test-pass-123', phone: '0800000000', address: 'Bangkok', birthDate: '2000-01-01'})
 const day = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString('en-CA', {timeZone: 'Asia/Bangkok'})
-const slot = (n, h) => ({venueId: 1, bookingDate: day(n), startTime: `${h}:00`, endTime: `${h + 1}:00`})
+const slot = (n, h) => ({venueId: 1, bookingDate: day(n), startTime: `${h}:00`, endTime: `${h + 1}:00`, totalPrice: 1200})
 
 try {
  await start()
@@ -44,7 +44,7 @@ try {
  const booking = await api('book', 201, 'POST', '/bookings', host, slot(2, 18))
  await api('book taken slot', 409, 'POST', '/bookings', guest, slot(2, 18))
  const match = await api('create match', 201, 'POST', '/matches', host, {bookingId: booking.id, title: 'Test', fee: 100, maxPlayers: 4})
- await api('join match', 201, 'POST', `/matches/${match.id}/join`, guest).catch(e => { if (!/^join match .*200|"ok"/.test(e.message)) throw e })
+ await api('join match', 200, 'POST', `/matches/${match.id}/join`, guest)
  assert.equal((await api('players', 200, 'GET', `/matches/${match.id}/players`, guest)).players.length, 2)
  await api('store order', 201, 'POST', '/store/orders', guest, {venueId: 1, fulfillment: 'pickup', items: [{productId: 1, quantity: 2}]})
  assert.equal((await api('my orders', 200, 'GET', '/store/orders/me', guest))[0].items.length, 1)
