@@ -2,20 +2,22 @@ name: Turso remote check
 on: { push: { branches: [claude/project-thread-n0s6xg] } }
 permissions: { contents: read }
 jobs:
-  probe:
+  flows:
     runs-on: ubuntu-latest
     timeout-minutes: 8
+    defaults: { run: { working-directory: server } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      - run: |
-          curl -sSfL https://github.com/tursodatabase/libsql/releases/download/libsql-server-v0.24.32/libsql-server-x86_64-unknown-linux-gnu.tar.xz | tar xJ --strip-components=1 -C /tmp
-          (/tmp/sqld --db-path /tmp/sq --http-listen-addr 127.0.0.1:8080 --grpc-listen-addr 127.0.0.1:5001 > /tmp/sqld.log 2>&1 &)
-          sleep 3
-          mkdir /tmp/p && cp server/turso-remote-test.mjs /tmp/p/t.mjs && cd /tmp/p && npm init -y >/dev/null && npm i --silent libsql@0.5.29
-          export TURSO_DATABASE_URL=http://127.0.0.1:8080
-          (timeout 50 node t.mjs remote > a.log 2>&1 || echo "::error::remote exit $?" >> a.log) &
-          (timeout 50 node t.mjs replica > b.log 2>&1 || echo "::error::replica exit $?" >> b.log) &
-          sleep 22; for i in $(seq 30); do pgrep -f t.mjs >/dev/null || break; sleep 1; done; cat a.log b.log
-          tail -5 /tmp/sqld.log
+        with: { node-version: 24, cache: npm, cache-dependency-path: server/package-lock.json }
+      - run: npm ci
+      - run: curl -sSfL https://github.com/tursodatabase/libsql/releases/download/libsql-server-v0.24.32/libsql-server-x86_64-unknown-linux-gnu.tar.xz | tar xJ --strip-components=1 -C /tmp
+      - name: Main flows with a 70 ms round trip to the database
+        env:
+          TURSO_DATABASE_URL: http://127.0.0.1:8080
+          RESTART_DB: pkill -x sqld; sleep 1; (/tmp/sqld --db-path /tmp/sq --http-listen-addr 127.0.0.1:8080 > /tmp/sqld2.log 2>&1 &); sleep 2
+        run: |
+          (/tmp/sqld --db-path /tmp/sq --http-listen-addr 127.0.0.1:8080 > /tmp/sqld.log 2>&1 &)
+          sleep 2
+          sudo tc qdisc add dev lo root netem delay 35ms
+          timeout 150 node turso-remote-test.mjs

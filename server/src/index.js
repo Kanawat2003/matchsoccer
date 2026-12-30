@@ -585,7 +585,7 @@ app.post('/api/matches/:id/join', auth, (req,res) => {
 const syncAttendance = (matchId) => {
  const m=db.prepare('SELECT match_date,start_time,end_time FROM matches WHERE id=?').get(matchId)
  if(!m) return
- const members=db.prepare('SELECT user_id FROM match_players WHERE match_id=?').all(matchId)
+ const members=db.prepare('SELECT user_id FROM match_players WHERE match_id=? AND user_id NOT IN (SELECT user_id FROM match_attendance WHERE match_id=?)').all(matchId,matchId)
  const insert=db.prepare("INSERT OR IGNORE INTO match_attendance(match_id,user_id,status) VALUES(?,?,'pending')")
  members.forEach(x=>insert.run(matchId,x.user_id))
  if(bookingState(m.match_date,m.start_time,m.end_time)==='EXPIRED'){
@@ -961,10 +961,11 @@ app.post('/api/tournaments',auth,(req,res)=>{
  if(teams.length!==limit||teams.some(x=>!x||x.length>80)||new Set(teams.map(x=>x.toLowerCase())).size!==limit)return res.status(400).json({error:'กรุณาระบุชื่อทีมให้ครบตามจำนวนและไม่ซ้ำกัน'})
  const create=db.transaction(()=>{
   const t=db.prepare('INSERT INTO tournaments(name,organizer_id,team_limit,players_per_side) VALUES(?,?,?,?)').run(name,req.user.id,limit,players)
-  const tid=Number(t.lastInsertRowid),ids=[]
-  const addTeam=db.prepare('INSERT INTO tournament_teams(tournament_id,name,seed_no) VALUES(?,?,?)')
-  teams.forEach((team,i)=>ids.push(Number(addTeam.run(tid,team,i+1).lastInsertRowid)))
-  const addMatch=db.prepare('INSERT INTO tournament_matches(tournament_id,round_no,match_no,team_a_id,team_b_id,winner_team_id) VALUES(?,?,?,?,?,?)')
+  const tid=Number(t.lastInsertRowid)
+  // One statement for all rows: up to 128 separate inserts would outlast a remote transaction.
+  db.prepare('INSERT INTO tournament_teams(tournament_id,name,seed_no) VALUES '+teams.map(()=>'(?,?,?)').join(',')).run(...teams.flatMap((team,i)=>[tid,team,i+1]))
+  const ids=db.prepare('SELECT id FROM tournament_teams WHERE tournament_id=? ORDER BY seed_no').all(tid).map(x=>x.id)
+  const games=[]
   const bracketSize=2**Math.ceil(Math.log2(Math.max(2,limit)))
   const totalRounds=Math.log2(bracketSize)
   const byeCount=bracketSize-limit
@@ -976,14 +977,12 @@ app.post('/api/tournaments',auth,(req,res)=>{
      if(match<=byeCount){a=ids[match-1];winner=a}
      else{const first=byeCount+(match-byeCount-1)*2;a=ids[first];b=ids[first+1]}
     }
-    addMatch.run(tid,round,match,a,b,winner)
+    // Teams with a bye start in round 2: teams 1 and 2 meet in its match 1, and so on.
+    if(round===2){a=match*2-1<=byeCount?ids[match*2-2]:null;b=match*2<=byeCount?ids[match*2-1]:null}
+    games.push(tid,round,match,a,b,winner)
    }
   }
-  for(let match=1;match<=byeCount;match++){
-   const nextMatchNo=Math.ceil(match/2)
-   const column=match%2===1?'team_a_id':'team_b_id'
-   db.prepare('UPDATE tournament_matches SET '+column+'=? WHERE tournament_id=? AND round_no=2 AND match_no=?').run(ids[match-1],tid,nextMatchNo)
-  }
+  db.prepare('INSERT INTO tournament_matches(tournament_id,round_no,match_no,team_a_id,team_b_id,winner_team_id) VALUES '+Array(games.length/6).fill('(?,?,?,?,?,?)').join(',')).run(...games)
   return tid
  })
  const id=create()

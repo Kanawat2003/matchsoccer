@@ -15,6 +15,11 @@ services:
         generateValue: true
       - key: CLIENT_ORIGIN
         value: https://porsball.onrender.com
+      # Set by hand in the dashboard. Without them the API refuses to start on Render.
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
 
   - type: web
     name: porsball

@@ -1,12 +1,4 @@
-import Database from 'better-sqlite3'
-import { mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
-
-const file = 'C:/matchsoccer/server/data/porsball.db'
-mkdirSync(dirname(file), { recursive: true })
-const db = new Database(file)
-db.pragma('journal_mode = WAL')
-db.pragma('foreign_keys = ON')
+import db from './db-connection.mjs'
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (
@@ -81,7 +73,8 @@ if (!count) {
 }
 // Repair any existing database whose venue text was saved with broken encoding.
 const repair=db.prepare('UPDATE venues SET name=?,area=?,address=?,rating=?,price_per_hour=?,roof=?,field_types=? WHERE id=?')
-for(const [id,name,area,address,rating,price,roof,fields] of venueSeed) repair.run(name,area,address,rating,price,roof,fields,id)
+const intact=db.prepare('SELECT 1 FROM venues WHERE name=? AND area=? AND address=? AND rating=? AND price_per_hour=? AND roof=? AND field_types=? AND id=?')
+for(const [id,...values] of venueSeed) if(!intact.get(...values,id)) repair.run(...values,id)
 
 try { db.exec(`CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,type TEXT NOT NULL,title TEXT NOT NULL,message TEXT NOT NULL,read INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);`) } catch {}
 
