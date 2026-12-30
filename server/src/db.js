@@ -27,8 +27,7 @@ CREATE TABLE IF NOT EXISTS bookings (
  id INTEGER PRIMARY KEY AUTOINCREMENT, venue_id INTEGER NOT NULL REFERENCES venues(id),
  user_id INTEGER NOT NULL REFERENCES users(id), booking_date TEXT NOT NULL,
  start_time TEXT NOT NULL, end_time TEXT NOT NULL, total_price INTEGER NOT NULL,
- status TEXT NOT NULL DEFAULT 'confirmed', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
- UNIQUE(venue_id, booking_date, start_time)
+ status TEXT NOT NULL DEFAULT 'confirmed', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS matches (
  id INTEGER PRIMARY KEY AUTOINCREMENT, creator_id INTEGER NOT NULL REFERENCES users(id),
@@ -52,6 +51,20 @@ CREATE TABLE IF NOT EXISTS reviews (
  comment TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 `)
+// Older databases allowed one booking row per slot, so rebooking a cancelled slot had to overwrite
+// the cancelled booking. Rebuild the table without that rule; only confirmed bookings are unique now.
+const bookingsSql=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='bookings'").get().sql
+const slotRule=/,\s*UNIQUE\s*\(\s*venue_id\s*,\s*booking_date\s*,\s*start_time\s*\)/i
+if(slotRule.test(bookingsSql)){
+ db.pragma('foreign_keys = OFF')
+ try{
+  db.transaction(()=>{
+   db.exec(bookingsSql.replace(slotRule,'').replace(/^CREATE TABLE\s+("?)bookings\1/i,'CREATE TABLE bookings_new'))
+   db.exec('INSERT INTO bookings_new SELECT * FROM bookings; DROP TABLE bookings; ALTER TABLE bookings_new RENAME TO bookings;')
+  })()
+ } finally { db.pragma('foreign_keys = ON') }
+}
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_confirmed_slot ON bookings(venue_id,booking_date,start_time) WHERE status='confirmed'")
 try { db.exec('ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0') } catch {}
 try { db.exec('ALTER TABLE users ADD COLUMN phone TEXT') } catch {}
 try { db.exec('ALTER TABLE users ADD COLUMN address TEXT') } catch {}
@@ -134,6 +147,15 @@ try { db.exec(`CREATE TABLE IF NOT EXISTS refund_requests (
  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 ); CREATE INDEX IF NOT EXISTS idx_refund_requests_owner_status_due ON refund_requests(owner_id,status,due_at); CREATE INDEX IF NOT EXISTS idx_refund_requests_customer_created ON refund_requests(customer_id,created_at);`) } catch (error) { console.error('refund schema migration failed', error) }
 try { db.exec("ALTER TABLE refund_requests ADD COLUMN payment_claimed INTEGER NOT NULL DEFAULT 0") } catch {}
+// Slots rebooked before the change above share one row with the earlier cancellation's refund.
+// Give each such refund its own cancelled booking, so the current booking can be cancelled too.
+db.transaction(()=>{
+ const shared=db.prepare("SELECT rr.id refund_id,rr.customer_id,rr.created_at,b.id,b.venue_id,b.booking_date,b.start_time,b.end_time,b.total_price FROM refund_requests rr JOIN bookings b ON b.id=rr.booking_id WHERE b.status='confirmed'").all()
+ for(const r of shared){
+  const old=db.prepare("INSERT INTO bookings(venue_id,user_id,booking_date,start_time,end_time,total_price,status,created_at) VALUES(?,?,?,?,?,?,'cancelled',?)").run(r.venue_id,r.customer_id,r.booking_date,r.start_time,r.end_time,r.total_price,r.created_at)
+  db.prepare('UPDATE refund_requests SET booking_id=? WHERE id=?').run(Number(old.lastInsertRowid),r.refund_id)
+ }
+})()
 export default db
 
 try { db.exec("ALTER TABLE venues ADD COLUMN review_status TEXT NOT NULL DEFAULT 'approved'") } catch {}

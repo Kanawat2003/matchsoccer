@@ -10,12 +10,12 @@ async function request<T>(path:string, options:RequestInit={}):Promise<T>{
  try{data=JSON.parse(text)}catch{throw new Error(res.ok?'\u0e40\u0e0b\u0e34\u0e23\u0e4c\u0e1f\u0e40\u0e27\u0e2d\u0e23\u0e4c\u0e15\u0e2d\u0e1a\u0e02\u0e49\u0e2d\u0e21\u0e39\u0e25\u0e44\u0e21\u0e48\u0e16\u0e39\u0e01\u0e15\u0e49\u0e2d\u0e07':`\u0e40\u0e0b\u0e34\u0e23\u0e4c\u0e1f\u0e40\u0e27\u0e2d\u0e23\u0e4c\u0e15\u0e2d\u0e1a\u0e02\u0e49\u0e2d\u0e21\u0e39\u0e25\u0e44\u0e21\u0e48\u0e16\u0e39\u0e01\u0e15\u0e49\u0e2d\u0e07 (${res.status})`)}
  if(!res.ok){
   let msg=data.error||`เซิร์ฟเวอร์ไม่พร้อมใช้งาน (${res.status})`
-  if(res.status===401){
+  if(res.status===401&&!path.startsWith('/auth/')){
    localStorage.removeItem('matchsoccer_token')
    localStorage.removeItem('porsball_token')
    window.dispatchEvent(new Event('matchsoccer:auth-expired'))
    window.dispatchEvent(new Event('porsball:auth-expired'))
-   msg='เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'
+   if(token)msg='เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'
   }
   throw new Error(msg)
  }

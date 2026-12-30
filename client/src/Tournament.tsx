@@ -41,9 +41,9 @@ export default function Tournament(){
    return <article className="panel tournament-event" key={ev.id}><div className="tournament-event-head"><div><h3>{ev.name}</h3><p>{ev.team_limit} ทีม · ทีมละ {ev.players_per_side} คน · {ev.status==='completed'?'จบการแข่งขัน':'กำลังแข่งขัน'}</p></div><span className="tournament-status">{ev.status==='completed'?'🏆 จบแล้ว':'● กำลังดำเนินการ'}</span></div>
     {ev.champion&&<div className="tournament-champion">🏆 แชมป์: <b>{ev.champion}</b></div>}
     <div className="bracket-rounds">{Array.from(new Set(ev.matches.map(m=>m.round_no))).sort((a,b)=>a-b).map(round=><div className="bracket-round" key={round}><h4>{round===total?'รอบชิงชนะเลิศ':round===1&&size>ev.team_limit?'รอบแรก · มีทีมได้บาย':'รอบ '+(size/Math.pow(2,round-1))+' ทีม'}</h4>{ev.matches.filter(m=>m.round_no===round).map(m=><div className="bracket-game" key={m.id}>
-     <button type="button" className={m.winner_team===m.team_a?'winner':''} disabled={!!m.winner_team||!m.team_a||!m.team_b} onClick={()=>void decide(ev.id,m.id,'a')}>{m.team_a?<>🏆 {m.team_a}<small>กดเพื่อเลือกทีมนี้เป็นผู้ชนะ</small></>:'รอทีมเข้ารอบ'}</button>
+     <button type="button" className={m.winner_team&&m.winner_team===m.team_a?'winner':''} disabled={!!m.winner_team||!m.team_a||!m.team_b} onClick={()=>void decide(ev.id,m.id,'a')}>{m.team_a?<>🏆 {m.team_a}<small>กดเพื่อเลือกทีมนี้เป็นผู้ชนะ</small></>:'รอทีมเข้ารอบ'}</button>
      <span>VS</span>
-     <button type="button" className={m.winner_team===m.team_b?'winner':''} disabled={!!m.winner_team||!m.team_a||!m.team_b} onClick={()=>void decide(ev.id,m.id,'b')}>{m.team_b?<>🏆 {m.team_b}<small>กดเพื่อเลือกทีมนี้เป็นผู้ชนะ</small></>:'รอทีมเข้ารอบ'}</button>
+     <button type="button" className={m.winner_team&&m.winner_team===m.team_b?'winner':''} disabled={!!m.winner_team||!m.team_a||!m.team_b} onClick={()=>void decide(ev.id,m.id,'b')}>{m.team_b?<>🏆 {m.team_b}<small>กดเพื่อเลือกทีมนี้เป็นผู้ชนะ</small></>:'รอทีมเข้ารอบ'}</button>
      {m.winner_team&&<small>{m.team_a&&!m.team_b?'✓ ได้บาย ผ่านเข้ารอบ':'✓ ผ่านเข้ารอบ: '+m.winner_team}</small>}
     </div>)}</div>)}</div>
    </article>

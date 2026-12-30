@@ -27,6 +27,16 @@ MatchSoccer is a football-field booking web application prototype focused on mak
 - Admin dashboard for users, roles, venue ownership, and bookings
 - Responsive UI for desktop and mobile
 
+## Demo accounts
+
+The server creates these accounts when it starts, if the matching environment variable is set (12+ characters). Set the passwords in the host's dashboard and never commit them.
+
+| Email | Role | Variable |
+| --- | --- | --- |
+| `demo-admin@matchsoccer.test` | Admin | `DEMO_ADMIN_PASSWORD` |
+| `demo-owner@matchsoccer.test` | Venue owner | `DEMO_OWNER_PASSWORD` |
+| `demo-player@matchsoccer.test` | Player | `DEMO_PLAYER_PASSWORD` |
+
 ## Tech stack
 
 - Frontend: React 19 + TypeScript + Vite

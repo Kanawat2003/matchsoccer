@@ -15,6 +15,12 @@ services:
         generateValue: true
       - key: CLIENT_ORIGIN
         value: https://porsball.onrender.com
+      - key: DEMO_ADMIN_PASSWORD
+        sync: false
+      - key: DEMO_OWNER_PASSWORD
+        sync: false
+      - key: DEMO_PLAYER_PASSWORD
+        sync: false
 
   - type: web
     name: porsball
