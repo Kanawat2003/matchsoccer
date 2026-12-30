@@ -21,4 +21,4 @@ jobs:
           (/tmp/sqld --db-path /tmp/sq --http-listen-addr 127.0.0.1:8080 > /tmp/sqld.log 2>&1 &)
           sleep 2
           sudo tc qdisc add dev lo root netem delay ${{ matrix.delay }}ms
-          timeout 50 node dbg.mjs
+          node turso-remote-test.mjs

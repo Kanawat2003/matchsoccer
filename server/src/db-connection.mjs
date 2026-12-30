@@ -32,35 +32,20 @@ const openTurso = async () => {
  raw.sync()
  raw.pragma('foreign_keys = ON')
 
- // libsql's get() leaves the query open. That freezes the local copy at an old state, and
- // calling get() again on the same statement can return the previous row. It also adds a
- // _metadata field to the row. all() reads to the end and has none of these problems.
+ // Two libsql 0.5 faults with a synced copy, both found by testing: get() leaves the query
+ // open, which freezes this process at an old state of the data, and running a prepared
+ // statement a second time can return the first result again. So every call prepares anew
+ // and reads to the end.
  const prepare = raw.prepare.bind(raw)
- raw.prepare = (sql) => {
-  const statement = prepare(sql)
-  statement.get = (...params) => statement.all(...params)[0]
-  return statement
- }
-
- // The local copy picks up single writes by itself, but not exec() or a transaction.
- const exec = raw.exec.bind(raw)
- raw.transaction = (fn) => (...params) => {
-  let result
-  exec('BEGIN IMMEDIATE')
-  try {
-   result = fn(...params)
-   exec('COMMIT')
-  } catch (error) {
-   // The database may already have ended it, and the first error is the useful one.
-   try { exec('ROLLBACK') } catch {}
-   throw error
-  }
-  raw.sync()
-  return result
- }
+ raw.prepare = (sql) => ({
+  all: (...params) => prepare(sql).all(...params),
+  get: (...params) => prepare(sql).all(...params)[0],
+  run: (...params) => prepare(sql).run(...params),
+ })
 
  // db.js replays every migration at startup. Skip the ones already applied, using the
  // local copy, so that waking up does not cost a round trip for each of them.
+ const exec = raw.exec.bind(raw)
  const exists = raw.prepare('SELECT 1 FROM sqlite_master WHERE name=?')
  raw.exec = (sql) => {
   const statements = sql.split(';').map(x => x.trim()).filter(Boolean)
@@ -70,9 +55,7 @@ const openTurso = async () => {
    const created = /^CREATE (?:UNIQUE )?(?:TABLE|INDEX) IF NOT EXISTS (\w+)/i.exec(statement)
    return Boolean(created && exists.get(created[1]))
   })
-  if (applied) return
-  exec(sql)
-  raw.sync()
+  if (!applied) exec(sql)
  }
  return raw
 }
